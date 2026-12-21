@@ -8,12 +8,11 @@ import xyz.duncanruns.jingle.JingleAppLaunch;
 import xyz.duncanruns.jingle.gui.JingleGUI;
 import xyz.duncanruns.jingle.plugin.PluginManager;
 import xyz.duncanruns.jingle.util.OpenUtil;
+import xyz.duncanruns.jingle.util.PowerShellUtil;
 
 import javax.swing.*;
-import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
-import java.io.InputStreamReader;
 import java.nio.charset.Charset;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -78,27 +77,28 @@ public class ProgramLauncher {
     }
 
     public static synchronized void launchNotOpenPrograms() {
+        if (ProgramLauncherSettings.getInstance().launchProgramPaths.isEmpty()) {
+            return;
+        }
+
+        String commandLines;
+        try {
+            commandLines = PowerShellUtil.execute("Get-CimInstance -ClassName Win32_Process | ForEach-Object { $_.CommandLine }");
+        } catch (Exception e) {
+            Jingle.log(Level.ERROR, Arrays.toString(e.getStackTrace()));
+            return;
+        }
+
         for (String prog : ProgramLauncherSettings.getInstance().launchProgramPaths) {
-            boolean isOpen = false;
             try {
                 Jingle.log(Level.DEBUG, "(ProgramLauncherPlugin) Searching running processes for " + prog);
-                String[] cmd = {"cmd.exe", "/c", "wmic process where \"CommandLine like '%" + prog.replace("\\", "\\\\") + "%'\" get CommandLine /value"};
-                Process process = Runtime.getRuntime().exec(cmd);
-
-                BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()));
-
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    if (line.contains(prog)) {
-                        Jingle.log(Level.DEBUG, "(ProgramLauncherPlugin) Found " + prog + " running, will not launch");
-                        isOpen = true;
-                    }
+                if (commandLines.contains(prog)) {
+                    Jingle.log(Level.DEBUG, "(ProgramLauncherPlugin) Found " + prog + " running, will not launch");
+                    continue;
                 }
 
-                if (!isOpen) {
-                    Jingle.log(Level.DEBUG, "(ProgramLauncherPlugin) Could not find " + prog + " running, will launch");
-                    OpenUtil.openFile(prog);
-                }
+                Jingle.log(Level.DEBUG, "(ProgramLauncherPlugin) Could not find " + prog + " running, will launch");
+                OpenUtil.openFile(prog);
             } catch (Exception e) {
                 Jingle.log(Level.ERROR, Arrays.toString(e.getStackTrace()));
             }
